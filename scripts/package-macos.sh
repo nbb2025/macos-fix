@@ -17,8 +17,8 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag && "${GITHUB_REF_NAME:-}" != "v$version" ]];
   exit 1
 fi
 
-app='bin/Clipboard Fix.app'
-executable="$app/Contents/MacOS/macos-clipboard-fix"
+app='bin/macOS Fix.app'
+executable="$app/Contents/MacOS/macos-fix"
 test -f "$executable"
 codesign --verify --deep --strict "$app"
 architectures=$(lipo -archs "$executable")
@@ -32,18 +32,18 @@ done
 out="${1:-dist}"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-base="Clipboard-Fix-$version-universal"
-stage=$(mktemp -d "${TMPDIR:-/tmp}/clipboard-fix-package.XXXXXX")
+base="macOS-Fix-$version-universal"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/macos-fix-package.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/volume" "$stage/verify"
-ditto "$app" "$stage/volume/Clipboard Fix.app"
+ditto "$app" "$stage/volume/macOS Fix.app"
 ln -s /Applications "$stage/volume/Applications"
-codesign --verify --deep --strict "$stage/volume/Clipboard Fix.app"
+codesign --verify --deep --strict "$stage/volume/macOS Fix.app"
 
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$base.zip"
 ditto -x -k "$out/$base.zip" "$stage/verify"
-codesign --verify --deep --strict "$stage/verify/Clipboard Fix.app"
-hdiutil create -volname 'Clipboard Fix' -srcfolder "$stage/volume" -format UDZO -ov "$out/$base.dmg"
+codesign --verify --deep --strict "$stage/verify/macOS Fix.app"
+hdiutil create -volname 'macOS Fix' -srcfolder "$stage/volume" -format UDZO -ov "$out/$base.dmg"
 hdiutil verify "$out/$base.dmg"
 (
   cd "$out"

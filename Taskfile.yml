@@ -1,6 +1,6 @@
 version: '3'
 vars:
-  APP_NAME: macos-clipboard-fix
+  APP_NAME: macos-fix
   BIN_DIR: bin
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 includes:

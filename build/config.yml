@@ -1,11 +1,11 @@
 version: '3'
 info:
   companyName: nbb2025
-  productName: Clipboard Fix
+  productName: macOS Fix
   productIdentifier: com.nbb2025.clipboardfix
-  description: Mac 通用剪贴板诊断与修复
+  description: macOS 扬声器与通用剪贴板诊断修复
   copyright: Copyright 2026 nbb2025
-  version: 0.1.0
+  version: 0.2.0
 dev_mode:
   root_path: .
   log_level: warn

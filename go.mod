@@ -1,4 +1,4 @@
-module github.com/nbb2025/macos-clipboard-fix
+module github.com/nbb2025/macos-fix
 
 go 1.26.0
 

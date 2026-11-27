@@ -4,6 +4,8 @@ package main
 
 import "github.com/wailsapp/wails/v3/pkg/application"
 
+func nativeAudioActions() bool { return true }
+
 func singleInstance() *application.SingleInstanceOptions {
 	return &application.SingleInstanceOptions{
 		UniqueID: "com.nbb2025.clipboardfix",

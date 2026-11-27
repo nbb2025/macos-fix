@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/nbb2025/macos-clipboard-fix/internal/core"
+	"github.com/nbb2025/macos-fix/internal/core"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
