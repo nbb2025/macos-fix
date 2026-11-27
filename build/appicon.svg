@@ -1,8 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs><linearGradient id="bg" x2=".7" y2="1"><stop stop-color="#7da986"/><stop offset="1" stop-color="#377651"/></linearGradient><linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e8f2e9"/></linearGradient><filter id="s"><feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#173f27" flood-opacity=".17"/></filter></defs>
-  <rect x="64" y="64" width="896" height="896" rx="205" fill="url(#bg)"/>
-  <rect x="80" y="80" width="864" height="864" rx="191" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="3"/>
-  <g filter="url(#s)"><rect x="285" y="258" width="454" height="534" rx="62" fill="url(#paper)"/><rect x="406" y="209" width="212" height="102" rx="34" fill="#eef6ee" stroke="#5e926d" stroke-width="11"/>
-  <path d="M388 531l90 91 166-186" fill="none" stroke="#619a70" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></g>
-  <path d="M413 709h198" stroke="#bdd5c3" stroke-width="17" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="case" x1="15%" y1="0%" x2="86%" y2="100%">
+      <stop stop-color="#267c85"/>
+      <stop offset=".52" stop-color="#154b61"/>
+      <stop offset="1" stop-color="#112e46"/>
+    </linearGradient>
+    <radialGradient id="light" cx="24%" cy="1%" r="93%">
+      <stop stop-color="#a4faf0" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#a4faf0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="12%" y2="100%">
+      <stop stop-color="#d6ffff" stop-opacity=".55"/>
+      <stop offset=".68" stop-color="#9bd7db" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#d6ffff" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="wrench" x1="30%" y1="0%" x2="70%" y2="100%">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d1f1f3"/>
+    </linearGradient>
+    <linearGradient id="meter" x1="0%" y1="0%" x2="28%" y2="100%">
+      <stop stop-color="#9affd7"/>
+      <stop offset="1" stop-color="#57e0b3"/>
+    </linearGradient>
+    <filter id="lift" x="-18%" y="-18%" width="136%" height="146%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#081c2a" flood-opacity=".26"/>
+    </filter>
+  </defs>
+
+  <rect x="72" y="72" width="880" height="880" rx="204" fill="url(#case)"/>
+  <rect x="72" y="72" width="880" height="880" rx="204" fill="url(#light)"/>
+  <rect x="78" y="78" width="868" height="868" rx="198" fill="none" stroke="url(#rim)" stroke-width="4"/>
+
+  <g filter="url(#lift)">
+    <path fill="url(#wrench)" fill-rule="evenodd" d="
+      M 677 220
+      C 607 201 533 222 484 272
+      C 435 321 418 385 434 443
+      L 239 638
+      C 207 670 207 721 239 753
+      C 271 785 322 785 354 753
+      L 548 559
+      C 607 575 670 558 719 509
+      C 769 459 789 387 770 317
+      L 675 412 L 605 393 L 586 322 Z
+      M 295 668
+      A 27 27 0 1 0 295 722
+      A 27 27 0 1 0 295 668 Z"/>
+    <g fill="url(#meter)">
+      <rect x="552" y="686" width="50" height="90" rx="25"/>
+      <rect x="641" y="626" width="50" height="150" rx="25"/>
+      <rect x="730" y="658" width="50" height="118" rx="25"/>
+    </g>
+  </g>
 </svg>

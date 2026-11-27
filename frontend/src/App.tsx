@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ClipboardCheck, ShieldCheck, Volume2, Wrench } from 'lucide-react'
+import { ClipboardCheck, ShieldCheck, Volume2 } from 'lucide-react'
 import { version } from '../package.json'
+import appIcon from '../../build/appicon.svg?inline'
 import AudioPanel from './AudioPanel'
 import ClipboardPanel from './ClipboardPanel'
 import './style.css'
@@ -17,9 +18,7 @@ export default function App() {
       </div>
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-logo">
-            <Wrench size={22} />
-          </span>
+          <img className="brand-logo" src={appIcon} alt="" />
           <strong>macOS Fix</strong>
         </div>
         <nav className="feature-nav" aria-label="修复功能">

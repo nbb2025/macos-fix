@@ -5,7 +5,7 @@ info:
   productIdentifier: com.nbb2025.clipboardfix
   description: macOS 扬声器与通用剪贴板诊断修复
   copyright: Copyright 2026 nbb2025
-  version: 0.2.0
+  version: 0.2.1
 dev_mode:
   root_path: .
   log_level: warn

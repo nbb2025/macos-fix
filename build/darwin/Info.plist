@@ -11,13 +11,13 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.nbb2025.clipboardfix</string>
 	<key>CFBundleVersion</key>
-	<string>0.2.0</string>
+	<string>0.2.1</string>
 	<key>CFBundleGetInfoString</key>
 	<string>macOS 扬声器与通用剪贴板诊断修复</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>0.2.1</string>
 	<key>CFBundleIconFile</key>
-	<string>icons</string>
+	<string>macos-fix.icns</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0.0</string>
 	<key>NSHighResolutionCapable</key>

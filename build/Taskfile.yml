@@ -21,7 +21,7 @@ tasks:
     deps: [install:frontend:deps]
     cmds:
       - npm run icons --prefix frontend
-      - wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename ''
+      - wails3 generate icons -input build/appicon.png -macfilename build/darwin/macos-fix.icns -windowsfilename ''
   build:frontend:
     run: once
     deps: [install:frontend:deps, generate:bindings]

@@ -45,7 +45,7 @@ tasks:
       - mkdir -p "{{.BIN_DIR}}/macOS Fix.app/Contents/MacOS" "{{.BIN_DIR}}/macOS Fix.app/Contents/Resources"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/macOS Fix.app/Contents/MacOS/"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/macOS Fix.app/Contents/Info.plist"
-      - cp build/darwin/icons.icns "{{.BIN_DIR}}/macOS Fix.app/Contents/Resources/"
+      - cp build/darwin/macos-fix.icns "{{.BIN_DIR}}/macOS Fix.app/Contents/Resources/"
       - xattr -cr "{{.BIN_DIR}}/macOS Fix.app"
       - codesign --force --deep --sign - "{{.BIN_DIR}}/macOS Fix.app"
       - codesign --verify --deep --strict "{{.BIN_DIR}}/macOS Fix.app"

@@ -114,14 +114,10 @@ svg {
 .brand-logo {
   height: 44px;
   width: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-  color: #fff;
-  background: linear-gradient(145deg, #5a9871, #31744e);
-  box-shadow:
-    0 4px 9px #2962401a,
-    inset 0 1px 0 #ffffff50;
+  flex-shrink: 0;
+  display: block;
+  transform: scale(1.15);
+  filter: drop-shadow(0 2px 3px #123b5926);
 }
 .brand strong {
   font-size: 15px;
