@@ -34,13 +34,14 @@ type system struct {
 	apps    func(context.Context) ([]appInfo, error)
 	process func(int) (process, bool)
 	logs    func(context.Context, time.Time, time.Time) ([]byte, error)
+	history func(context.Context, time.Time, time.Time, []string) ([]byte, error)
 	apply   func(plan) error
 }
 
 func nativeSystem() system {
 	return system{
 		inspect: inspectNative, apps: listApps, process: inspectProcess,
-		logs: readLogs, apply: applyNative,
+		logs: readLogs, history: readHistory, apply: applyNative,
 	}
 }
 
@@ -118,14 +119,39 @@ func parseApps(data []byte) []appInfo {
 	return apps
 }
 
-const logPredicate = `process == "coreaudiod" AND (eventMessage CONTAINS "Audio IO Overload thread:" OR eventMessage CONTAINS "IOWorkLoopInit:" OR eventMessage CONTAINS "IOWorkLoopDeinit:")`
+const lifecyclePredicate = `eventMessage CONTAINS "IOWorkLoopInit:" OR eventMessage CONTAINS "IOWorkLoopDeinit:"`
+const logPredicate = `process == "coreaudiod" AND (eventMessage CONTAINS "Audio IO Overload thread:" OR ` + lifecyclePredicate + `)`
 
 func readLogs(ctx context.Context, start, end time.Time) ([]byte, error) {
+	return logWindow(ctx, start, end.Add(time.Second), logPredicate, 18*time.Second, 8*1024*1024)
+}
+
+// The overload's writer is not the affected thread. Fetch only lifecycle
+// records for the daemon PID and affected TID pairs found in the short scan.
+func readHistory(ctx context.Context, start, end time.Time, keys []string) ([]byte, error) {
+	var filters []string
+	for _, key := range keys {
+		daemon, thread, _ := strings.Cut(key, "/")
+		pid, errPID := strconv.ParseUint(daemon, 10, 32)
+		tid, errTID := strconv.ParseUint(thread, 16, 64)
+		if errPID != nil || errTID != nil || pid <= 1 || tid == 0 {
+			return nil, errors.New("无效的音频线程标识")
+		}
+		filters = append(filters, fmt.Sprintf("(processIdentifier == %d AND threadIdentifier == 0x%x)", pid, tid))
+	}
+	if len(filters) == 0 {
+		return nil, nil
+	}
+	predicate := "(" + strings.Join(filters, " OR ") + ") AND (" + lifecyclePredicate + ")"
+	return logWindow(ctx, start, end, predicate, 35*time.Second, 512*1024)
+}
+
+func logWindow(ctx context.Context, start, end time.Time, predicate string, timeout time.Duration, maxBytes int) ([]byte, error) {
 	args := []string{"show", "--style", "compact", "--timezone", "UTC", "--no-pager",
 		"--start", fmt.Sprintf("@%d", start.Unix()),
-		"--end", fmt.Sprintf("@%d", end.Unix()+1),
-		"--predicate", logPredicate}
-	return runBounded(ctx, 12*time.Second, 8*1024*1024, "/usr/bin/log", args...)
+		"--end", fmt.Sprintf("@%d", end.Unix()),
+		"--predicate", predicate}
+	return runBounded(ctx, timeout, maxBytes, "/usr/bin/log", args...)
 }
 
 func listApps(ctx context.Context) ([]appInfo, error) {

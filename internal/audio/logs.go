@@ -65,7 +65,12 @@ func parseLogs(data []byte, since, until time.Time) logSample {
 					old.Ended = at
 				}
 				current[key] = &stream{Key: key, Thread: writer, OutputUID: m[2], Route: m[3], Started: at}
-			} else if old := current[key]; old != nil && old.Route == m[3] && old.OutputUID == m[2] {
+			} else if old := current[key]; old != nil {
+				// The start can predate the log window. A stop identifies
+				// historical events but must never produce a live target.
+				if old.Started.IsZero() {
+					old.OutputUID, old.Route = m[2], m[3]
+				}
 				old.Ended = at
 				delete(current, key)
 			}

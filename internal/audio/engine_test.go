@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,186 @@ func TestCompetingActiveAppIsReportedOnlyAsAComparison(t *testing.T) {
 	report, err = e.Diagnose(context.Background())
 	if err != nil || report.Status != "unavailable" || report.Action != nil {
 		t.Fatalf("log errors must stop automatic actions: %+v, %v", report, err)
+	}
+}
+
+// Only the overload messages are present in the 20-minute window. The
+// simulator started 80 minutes ago and opened its output 38 seconds later.
+const oldStart = "2026-10-15 04:50:38.552"
+
+func longRunningEngine() (*Engine, *time.Time, *process, *string) {
+	e, at, target, logs := fakeEngine()
+	target.StartedAt = at.Add(-80 * time.Minute)
+	*logs = fixtureOverloads
+	e.system.history = func(context.Context, time.Time, time.Time, []string) ([]byte, error) {
+		return []byte(oldStart + fixtureStart[23:]), nil
+	}
+	return e, at, target, logs
+}
+
+func TestRecoversLongRunningSimulatorAndChecksAgainBeforeActing(t *testing.T) {
+	e, at, target, _ := longRunningEngine()
+	reads := 0
+	e.system.history = func(_ context.Context, start, end time.Time, keys []string) ([]byte, error) {
+		reads++
+		if !slices.Equal(keys, []string{"840/abc"}) || !start.Equal(target.StartedAt) || !end.Equal(at.Add(-20*time.Minute)) {
+			t.Fatalf("unexpected history range or writer TID used: %v %v %v", keys, start, end)
+		}
+		// Older events cannot inflate the ten-minute count.
+		data := oldStart + fixtureStart[23:] + "2026-10-15 04:51:00.000" + strings.SplitAfterN(fixtureOverloads, "\n", 2)[0][23:]
+		if reads == 2 {
+			data += "2026-10-15 05:48:00.000" + fixtureStop[23:]
+		}
+		return []byte(data), nil
+	}
+	e.system.apply = func(plan) error { t.Fatal("used a stale start after a stop"); return nil }
+	report, err := e.Diagnose(context.Background())
+	if err != nil || report.Action == nil || report.Action.Kind != actionSimulator || report.Unattributed != 0 ||
+		report.Overloads != 3 || len(report.Findings) != 1 || report.Findings[0].StartedAt != "2026-10-15T04:50:38.552Z" {
+		t.Fatalf("missing long-running match: %+v, %v", report, err)
+	}
+	result, err := e.Repair(context.Background(), report.Action.ID)
+	if err != nil || reads != 2 || result.Status != "changed" || result.Report.Action != nil {
+		t.Fatalf("history was not checked again: %+v, %v", result, err)
+	}
+}
+
+func TestHistoryCannotAuthorizeAnUnconfirmedRepair(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		err  error
+	}{
+		{"unavailable", "", context.DeadlineExceeded},
+		{"empty", "", nil},
+		{"truncated", strings.Repeat("x", 300*1024), nil},
+		{"different daemon", oldStart + strings.ReplaceAll(fixtureStart[23:], "[840:", "[841:"), nil},
+		{"different thread", oldStart + strings.ReplaceAll(fixtureStart[23:], ":abc]", ":def]"), nil},
+		{"different device", oldStart + strings.ReplaceAll(fixtureStart[23:], "BuiltInSpeakerDevice", "BluetoothDevice"), nil},
+		{"older process", "2026-10-15 04:49:50.000" + fixtureStart[23:], nil},
+		{"reused thread", oldStart + fixtureStart[23:] + "2026-10-15 05:01:00.000" +
+			strings.ReplaceAll(fixtureStart[23:], "iOSSimulatorAudioDevice-3132-0", "BuiltInSpeakerDevice"), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, _, _ := longRunningEngine()
+			e.system.history = func(context.Context, time.Time, time.Time, []string) ([]byte, error) {
+				return []byte(tc.data), tc.err
+			}
+			report, err := e.Diagnose(context.Background())
+			if err != nil || report.Action != nil || !report.LogsAvailable || report.Overloads != 3 {
+				t.Fatalf("unsafe match or lost recent sample: %+v, %v", report, err)
+			}
+		})
+	}
+}
+
+func TestSkipsHistoryWithoutEligibleSimulatorOrUnresolvedOverloads(t *testing.T) {
+	for _, change := range []string{"host", "other user", "short lived", "known route", "stopped", "few events", "idle"} {
+		t.Run(change, func(t *testing.T) {
+			e, at, p, logs := longRunningEngine()
+			switch change {
+			case "host":
+				p.Path = "/System/Library/PrivateFrameworks/TelephonyUtilities.framework/callservicesd"
+			case "other user":
+				p.UID++
+			case "short lived":
+				p.StartedAt = at.Add(-time.Minute)
+			case "known route":
+				*logs = strings.ReplaceAll(fixtureStart, "iOSSimulatorAudioDevice-3132-0", "BuiltInSpeakerDevice") + *logs
+			case "stopped":
+				*at = at.Add(3 * time.Second)
+				*logs += fixtureStop
+			case "few events":
+				*logs = strings.SplitAfterN(*logs, "\n", 2)[0]
+			case "idle":
+				p.PID = 0
+			}
+			e.system.history = func(context.Context, time.Time, time.Time, []string) ([]byte, error) {
+				t.Fatal("unexpected history query")
+				return nil, nil
+			}
+			report, err := e.Diagnose(context.Background())
+			if err != nil || report.Action != nil {
+				t.Fatalf("unexpected repair: %+v, %v", report, err)
+			}
+			if change == "stopped" && (report.Status != "ended" || report.Findings[0].StartedAt != "") {
+				t.Fatalf("a stop alone is historical evidence: %+v", report)
+			}
+		})
+	}
+}
+
+func TestHistoryRequiresCurrentOutputAndHonorsReadOnlyMode(t *testing.T) {
+	e, _, target, _ := longRunningEngine()
+	e.allowRepair = false
+	report, err := e.Diagnose(context.Background())
+	if err != nil || report.Status != "identified" || report.Action != nil || e.pending != nil {
+		t.Fatalf("expected a read-only finding: %+v, %v", report, err)
+	}
+	e.allowRepair = true
+	read := e.system.history
+	e.system.history = func(ctx context.Context, start, end time.Time, keys []string) ([]byte, error) {
+		target.PID = 0 // process exited while log show was running
+		return read(ctx, start, end, keys)
+	}
+	report, err = e.Diagnose(context.Background())
+	if err != nil || report.Action != nil || report.Status != "ended" {
+		t.Fatalf("stale client used for an action: %+v, %v", report, err)
+	}
+}
+
+func TestOlderOverloadsRemainVisibleWithoutAnActiveWarning(t *testing.T) {
+	e, at, _, _ := longRunningEngine()
+	*at = at.Add(2 * time.Minute)
+	report, err := e.Diagnose(context.Background())
+	if err != nil || report.Overloads != 3 || report.Status != "quiet" || report.Action != nil {
+		t.Fatalf("stale warning or lost history: %+v, %v", report, err)
+	}
+}
+
+func TestSimulatorRepairDrainsExitEventsButCountsNewOverloads(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		wantCount int
+	}{
+		{"exit only", 0},
+		{"new overload", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, at, target, logs := longRunningEngine()
+			e.drain = time.Second
+			observing := false
+			e.now = func() time.Time {
+				if observing {
+					observing = false
+					start := *at
+					*at = at.Add(7 * time.Second)
+					return start
+				}
+				return *at
+			}
+			report, err := e.Diagnose(context.Background())
+			if err != nil || report.Action == nil {
+				t.Fatalf("missing action: %+v, %v", report, err)
+			}
+			e.system.apply = func(p plan) error {
+				if !sameProcess(p.Target, *target) {
+					t.Fatalf("wrong target: %+v", p)
+				}
+				target.PID = 0
+				*logs += "2026-10-15 06:10:00.100" + fixtureStop[23:] +
+					"2026-10-15 06:10:00.103 Df coreaudiod[840:dec] Audio IO Overload thread: abc\n"
+				if tc.wantCount > 0 {
+					*logs += "2026-10-15 06:10:03.000 Df coreaudiod[840:dec] Audio IO Overload thread: 456\n"
+				}
+				observing = true
+				return nil
+			}
+			res, err := e.Repair(context.Background(), report.Action.ID)
+			if err != nil || res.Verified != (tc.wantCount == 0) || res.WindowSeconds != 6 ||
+				res.Overloads != tc.wantCount || res.Report.Overloads != 4+tc.wantCount || res.Report.Action != nil {
+				t.Fatalf("incorrect observation: %+v, %v", res, err)
+			}
+		})
 	}
 }

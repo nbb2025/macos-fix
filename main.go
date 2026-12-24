@@ -21,7 +21,7 @@ var appIcon []byte
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--audio-diagnose-json" {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), audio.DiagnoseTimeout)
 		defer cancel()
 		report, err := audio.New(false).Diagnose(ctx)
 		if err != nil {

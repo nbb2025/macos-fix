@@ -15,10 +15,16 @@ import (
 const (
 	lookback          = 10 * time.Minute
 	lifecycleLookback = 20 * time.Minute
+	maxHistory        = 6 * time.Hour
+	maxHistoryThreads = 8
 	activeWindow      = 90 * time.Second
 	minimumOverloads  = 3
 	actionSimulator   = "simulator"
 	actionApp         = "app-comparison"
+
+	// Allow a bounded lifecycle lookup in addition to the normal sample.
+	DiagnoseTimeout = time.Minute
+	RepairTimeout   = 2*DiagnoseTimeout + 10*time.Second
 )
 
 type plan struct {
@@ -35,13 +41,15 @@ type Engine struct {
 	system      system
 	now         func() time.Time
 	settle      time.Duration
+	drain       time.Duration
 	uid         int
 	allowRepair bool
 	pending     *plan
 }
 
 func New(allowRepair bool) *Engine {
-	return &Engine{system: nativeSystem(), now: time.Now, settle: 6 * time.Second, uid: os.Getuid(), allowRepair: allowRepair}
+	return &Engine{system: nativeSystem(), now: time.Now, settle: 6 * time.Second, drain: time.Second,
+		uid: os.Getuid(), allowRepair: allowRepair}
 }
 
 func stamp(t time.Time) string {
@@ -64,10 +72,30 @@ func (e *Engine) Diagnose(ctx context.Context) (Report, error) {
 func (e *Engine) scan(ctx context.Context) (Report, *plan, logSample) {
 	at := e.now()
 	since := at.Add(-lookback)
-	raw, logErr := e.system.logs(ctx, at.Add(-lifecycleLookback), at)
+	cutoff := at.Add(-lifecycleLookback).Truncate(time.Second)
+	raw, logErr := e.system.logs(ctx, cutoff, at)
 	output, outputOK, clients, clientsOK := e.system.inspect()
-	apps, appErr := e.system.apps(ctx)
 	sample := parseLogs(raw, since, at)
+	var historyRead, historyFailed bool
+	if logErr == nil && !sample.Partial && outputOK && clientsOK {
+		if start, keys := e.historyQuery(sample, clients, cutoff, at); len(keys) > 0 {
+			historyRead = true
+			history, err := e.system.history(ctx, start, cutoff, keys)
+			historyFailed = err != nil
+			if err == nil {
+				// Replay in order, including intervening stops and reused IDs.
+				// Only the same ten minutes of overloads count toward a repair.
+				expanded := parseLogs(slices.Concat(history, []byte{'\n'}, raw), since, at)
+				historyFailed = expanded.Partial
+				if !historyFailed {
+					sample = expanded
+				}
+			}
+			// The lookup can take seconds. Never act on the old client list.
+			output, outputOK, clients, clientsOK = e.system.inspect()
+		}
+	}
+	apps, appErr := e.system.apps(ctx)
 	report := Report{
 		At: stamp(at), Since: stamp(since), Output: output, OutputAvailable: outputOK,
 		ClientsAvailable: clientsOK, LogsAvailable: logErr == nil && !sample.Partial, Clients: clients,
@@ -96,6 +124,14 @@ func (e *Engine) scan(ctx context.Context) (Report, *plan, logSample) {
 	}
 	checks, appsWithOutput := appChecks(apps, clients, appErr == nil, clientsOK)
 	report.Apps = checks
+	if historyFailed || (historyRead && len(exactPlans) == 0 && recentUnknown >= minimumOverloads) {
+		report.Status, report.Title = "suspected", "未能确认超时来源"
+		report.Detail = "查过较早的音频线程记录，仍无法确认是哪个进程触发了超时。可暂停模拟器音频后复测。"
+		if historyFailed {
+			report.Detail = "未能完整读取较早的音频线程记录。已保留近期超时，请稍后重新诊断。"
+		}
+		return report, nil, sample
+	}
 	selected := e.choose(&report, exactPlans, appsWithOutput, recentUnknown)
 	if !e.allowRepair || ctx.Err() != nil {
 		selected = nil
@@ -107,6 +143,40 @@ func (e *Engine) scan(ctx context.Context) (Report, *plan, logSample) {
 		report.Action = &selected.Action
 	}
 	return report, selected, sample
+}
+
+// A long-running simulator can keep the same audio thread for hours. Its
+// process start bounds the search, but is never proof of thread ownership.
+func (e *Engine) historyQuery(sample logSample, clients []Client, cutoff, at time.Time) (time.Time, []string) {
+	var keys []string
+	for _, s := range sample.Streams {
+		if s.Started.IsZero() && s.Ended.IsZero() && s.Recent >= minimumOverloads {
+			keys = append(keys, s.Key)
+			if len(keys) == maxHistoryThreads {
+				break
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return time.Time{}, nil
+	}
+	start := cutoff
+	for _, client := range clients {
+		if !client.Output {
+			continue
+		}
+		p, ok := e.system.process(client.PID)
+		if ok && p.UID == e.uid && simulatorCallService(p) && !p.StartedAt.IsZero() && p.StartedAt.Before(start) {
+			start = p.StartedAt
+		}
+	}
+	if !start.Before(cutoff) {
+		return time.Time{}, nil
+	}
+	if limit := at.Add(-maxHistory); start.Before(limit) {
+		start = limit
+	}
+	return start, keys
 }
 
 func (e *Engine) simulatorFinding(s *stream, report Report) (Finding, *plan) {
@@ -217,8 +287,13 @@ func (e *Engine) choose(r *Report, exact []plan, appOutput []appInfo, recentUnkn
 		return nil
 	}
 	hasUnfinished := slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.State != "ended" })
-	if len(r.Findings) > 0 && !hasUnfinished && recentUnknown == 0 {
+	if len(r.Findings) > 0 && !hasUnfinished && recentUnknown < minimumOverloads {
 		r.Status, r.Title, r.Detail = "ended", "模拟器的异常音频已结束", "日志保留了此前的超时记录。可播放测试音确认现在的听感。"
+		return nil
+	}
+	if len(r.Findings) == 0 && recentUnknown == 0 {
+		r.Status, r.Title = "quiet", "近 90 秒未见新超时"
+		r.Detail = "下方统计包含较早的记录。如果仍有破音，请在播放时重新诊断。"
 		return nil
 	}
 	if r.ClientsAvailable && len(appOutput) == 1 && recentUnknown >= minimumOverloads {
@@ -268,8 +343,14 @@ func (e *Engine) Repair(ctx context.Context, id string) (Result, error) {
 	if err := e.system.apply(*current); err != nil {
 		return Result{Report: before, Status: "failed", Message: err.Error(), Overloads: -1}, nil
 	}
-	started := e.now()
-	timer := time.NewTimer(e.settle)
+	// A final overload may be logged just after IOWorkLoopDeinit. Let
+	// the simulator drain before starting the full observation window.
+	var drain time.Duration
+	if current.Kind == actionSimulator {
+		drain = e.drain
+	}
+	started := e.now().Add(drain)
+	timer := time.NewTimer(drain + e.settle)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
@@ -292,6 +373,10 @@ func (e *Engine) Repair(ctx context.Context, id string) (Result, error) {
 		return result, ctx.Err()
 	}
 	result.Message = "目标进程已退出。请播放测试音确认听感。"
+	if !after.ClientsAvailable || !after.OutputAvailable || before.Output.UID != after.Output.UID {
+		result.Message = "无法确认原输出设备和音频进程状态，请重新诊断。"
+		return result, ctx.Err()
+	}
 	if result.Overloads == 0 {
 		result.Status = "verified"
 		result.Verified = true

@@ -103,7 +103,8 @@ function FindingCard({ finding }: { finding: Finding }) {
         </div>
       </dl>
       <p className="audio-route">
-        <code>{finding.route}</code> · {timeLabel(finding.startedAt)} 开始
+        <code>{finding.route}</code>
+        {finding.startedAt && ` · ${timeLabel(finding.startedAt)} 开始`}
         {finding.endedAt && ` · ${timeLabel(finding.endedAt)} 结束`}
       </p>
     </div>
@@ -124,6 +125,7 @@ export default function AudioPanel({ active }: { active: boolean }) {
     if (running.current) return
     running.current = true
     setOperation('scan')
+    setReport(null)
     setError('')
     setResult(null)
     setFeedback(null)
@@ -206,7 +208,7 @@ export default function AudioPanel({ active }: { active: boolean }) {
       ? '已记录本次试听结果。'
       : result?.verified
         ? result.message
-        : report?.detail || '读取当前输出设备、活动进程与 Core Audio 日志。'
+        : report?.detail || '核对音频进程和超时记录时，如需查找较早启动的模拟器线程，可能要等几十秒。'
   const StatusIcon =
     good || report?.status === 'quiet'
       ? CircleCheck

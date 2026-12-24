@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/nbb2025/macos-fix/internal/audio"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -20,13 +19,13 @@ func (s *AudioService) ServiceStartup(ctx context.Context, _ application.Service
 }
 
 func (s *AudioService) Inspect() (audio.Report, error) {
-	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(s.ctx, audio.DiagnoseTimeout)
 	defer cancel()
 	return s.engine.Diagnose(ctx)
 }
 
 func (s *AudioService) Fix(id string) (audio.Result, error) {
-	ctx, cancel := context.WithTimeout(s.ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(s.ctx, audio.RepairTimeout)
 	defer cancel()
 	return s.engine.Repair(ctx, id)
 }
